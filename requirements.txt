@@ -1,0 +1,8 @@
+streamlit
+google-genai
+pillow
+python-docx
+pypdf
+pymupdf
+fpdf2
+pandas
