@@ -36,10 +36,15 @@ from saas_modules import (
 from pages_content import render_legal_page
 
 st.set_page_config(
-    page_title="ExamCraft AI - AI Exam Preparation & Verification Platform",
+    page_title="ExamCraft AI - Pak MCQs Maker & Exam Verification Platform",
     page_icon="🎓",
     layout="centered",
     initial_sidebar_state="collapsed"
+)
+
+st.markdown(
+    '<meta name="google-site-verification" content="xCvJ38Yrdai4-Nw3STkyEmIXNf-oy-E0m_PSog_Oa-k" />',
+    unsafe_allow_html=True
 )
 
 init_db()
@@ -110,6 +115,7 @@ elif nav_page == "⏱️ Online Mock Tests":
     render_live_mock_exam(api_key)
     render_footer()
     st.stop()
+
 render_quick_guide()
 
 c1, c2, c3 = st.columns((1, 1, 1))
@@ -250,15 +256,18 @@ if "result_data" in st.session_state and st.session_state["result_data"]:
     st.markdown("#### 📤 Export Options")
     ex_c1, ex_c2 = st.columns(2)
     only_verified = ex_c1.checkbox("✅ Export Only Verified Questions", value=False)
-    include_exp = ex_c2.checkbox("💡 Include Explanations in Document", value=True)
+    include_exp = ex_c2.checkbox("💡 Include Explanations & Source References", value=True)
 
     if only_verified:
         export_mcqs, excluded_cnt, excluded_reasons = filter_verified_for_export(mcqs)
-        if excluded_cnt > 0:
-            reason_summary = ", ".join([f"{v} {k}" for k, v in excluded_reasons.items()])
-            st.info(f"ℹ️ **Export Filter Active:** Exporting **{len(export_mcqs)}** Verified questions. Excluded **{excluded_cnt}** questions ({reason_summary}).")
+        reason_text = ", ".join([f"{v} {k}" for k, v in excluded_reasons.items()]) if excluded_reasons else "None"
+        st.info(
+            f"📊 **Verified-Only Export Summary:** Eligible for Export = **{len(export_mcqs)}** / {len(mcqs)} MCQs | "
+            f"Excluded = **{excluded_cnt}** ({reason_text})."
+        )
     else:
         export_mcqs = mcqs
+        st.caption(f"📊 **Export Summary:** Ready to export all **{len(export_mcqs)}** questions.")
 
     export_payload = {
         "subject_and_class": data.get("subject_and_class", "ExamCraft AI"),
@@ -272,21 +281,21 @@ if "result_data" in st.session_state and st.session_state["result_data"]:
         dl1, dl2, dl3, dl4 = st.columns(4)
         with dl1:
             st.download_button(
-                "📥 Word (.docx)",
+                f"📥 Word ({len(export_mcqs)})",
                 export_docx(export_payload, include_answers=include_exp),
-                file_name=f"ExamCraft_{curr_year}_Verified.docx"
+                file_name=f"ExamCraft_{curr_year}_{len(export_mcqs)}MCQs.docx"
             )
         with dl2:
             st.download_button(
-                "📑 Word + Separate Key",
+                "📑 Word + Key",
                 export_docx(export_payload, include_answers=False),
                 file_name=f"ExamCraft_{curr_year}_SeparateKey.docx"
             )
         with dl3:
             st.download_button(
-                "📕 Download PDF",
-                export_pdf(export_payload, include_answers=include_exp),
-                file_name=f"ExamCraft_{curr_year}_Paper.pdf",
+                f"📕 PDF ({len(export_mcqs)})",
+                export_pdf(export_payload, include_answers=include_exp, only_verified=only_verified),
+                file_name=f"ExamCraft_{curr_year}_{len(export_mcqs)}MCQs.pdf",
                 mime="application/pdf"
             )
         with dl4:
@@ -298,6 +307,7 @@ if "result_data" in st.session_state and st.session_state["result_data"]:
             )
 
     st.markdown("<br>", unsafe_allow_html=True)
+
     filter_mode = st.selectbox(
         "🔍 Filter Questions by Status:",
         ("All Questions", "✅ Verified", "⚠️ Needs Review", "❌ Incorrect", "🚫 Unsupported", "⏳ Unverified", "🔁 Duplicates Only")
