@@ -1,6 +1,7 @@
 import os
 from datetime import datetime
 import streamlit as st
+import streamlit.components.v1 as components
 from PIL import Image
 from styles import (
     apply_custom_styles,
@@ -42,9 +43,22 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-st.markdown(
-    '<meta name="google-site-verification" content="xCvJ38Yrdai4-Nw3STkyEmIXNf-oy-E0m_PSog_Oa-k" />',
-    unsafe_allow_html=True
+components.html(
+    """
+    <script>
+    (function(w,d,s,l,i){
+        w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});
+        var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';
+        j.async=true;j.src='https://googletagmanager.com;
+        if(f && f.parentNode){f.parentNode.insertBefore(j,f);}else{d.head.appendChild(j);}
+        var m=d.createElement('meta');
+        m.name='google-site-verification';
+        m.content='xCvJ38Yrdai4-Nw3STkyEmIXNf-oy-E0m_PSog_Oa-k';
+        d.head.appendChild(m);
+    })(window.parent,window.parent.document,'script','dataLayer','GTM-NDBR26TW');
+    </script>
+    """,
+    height=0
 )
 
 init_db()
