@@ -29,7 +29,6 @@ def render_legal_page(page_name):
         * **Local Progress Data:** Practice scores, custom papers, and dashboard metrics are stored for your personal exam tracking experience.
         * **Cookies & Analytics:** We may use standard analytics and advertising services (such as Google Analytics and Google AdSense) to improve user experience and keep this educational platform free for students.
         """)
-
     elif page_name == "Disclaimer":
         st.markdown(f"""
         ## ⚠️ Academic Disclaimer
@@ -50,6 +49,7 @@ def render_legal_page(page_name):
         """)
 
     st.markdown('</div>', unsafe_allow_html=True)
+
 STUDY_GUIDES_DATA = [
     {
         "title": "📘 Complete Guide to BISE Matric & FSc Board Exam Preparation (2026–2027)",
