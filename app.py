@@ -103,7 +103,7 @@ elif nav_page == "👤 Dashboard":
     st.stop()
 
 if not api_key:
-    st.error("🔐 **API Key Not Configured:** Please add `GEMINI_API_KEY` to `.streamlit/secrets.toml` or your environment variables.")
+    st.error("🔐 **API Key Not Configured:** Please add `GEMINI_API_KEY` to Streamlit Secrets.")
     render_footer()
     st.stop()
 
@@ -199,15 +199,18 @@ if source_content is not None:
                 progress_callback=update_progress
             )
             checked_mcqs, _ = detect_duplicate_mcqs(result_data.get("mcqs", list()))
-            result_data["mcqs"] = checked_mcqs
-            st.session_state["result_data"] = result_data
             progress_bar.empty()
             status_text.empty()
+            if not checked_mcqs:
+                st.warning("⚠️ AI could not generate MCQs from this page (or API rate limit reached). Please wait 15 seconds and click Generate again with a clear page.")
+            else:
+                result_data["mcqs"] = checked_mcqs
+                st.session_state["result_data"] = result_data
         except Exception as e:
             progress_bar.empty()
             status_text.empty()
             st.error(f"Generation failed: {e}")
-if "result_data" in st.session_state and st.session_state["result_data"]:
+if "result_data" in st.session_state and st.session_state["result_data"] and st.session_state["result_data"].get("mcqs"):
     data = st.session_state["result_data"]
     mcqs = data.get("mcqs", list())
     mcqs, _ = detect_duplicate_mcqs(mcqs)
@@ -293,7 +296,7 @@ if "result_data" in st.session_state and st.session_state["result_data"]:
         with dl3:
             st.download_button(
                 f"📕 PDF ({len(export_mcqs)})",
-                export_pdf(export_payload, include_answers=include_exp, only_verified=only_verified),
+                export_pdf(export_payload, include_answers=include_exp),
                 file_name=f"ExamCraft_{curr_year}_{len(export_mcqs)}MCQs.pdf",
                 mime="application/pdf"
             )
@@ -306,6 +309,7 @@ if "result_data" in st.session_state and st.session_state["result_data"]:
             )
 
     st.markdown("<br>", unsafe_allow_html=True)
+
     filter_mode = st.selectbox(
         "🔍 Filter Questions by Status:",
         ("All Questions", "✅ Verified", "⚠️ Needs Review", "❌ Incorrect", "🚫 Unsupported", "⏳ Unverified", "🔁 Duplicates Only")
