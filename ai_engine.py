@@ -14,10 +14,8 @@ from docx.shared import Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from fpdf import FPDF
 
-
 def _get_fast_client(api_key):
     return genai.Client(api_key=api_key, http_options={"timeout": 90000})
-
 
 def _fast_config(system_instruction=None, max_tokens=8192):
     cfg = {
@@ -32,7 +30,6 @@ def _fast_config(system_instruction=None, max_tokens=8192):
     except Exception:
         pass
     return types.GenerateContentConfig(**cfg)
-
 
 def _clean_json_load(raw_text):
     text = (raw_text or "").strip()
@@ -49,26 +46,28 @@ def _clean_json_load(raw_text):
                 pass
     return {}
 
-
 def _call_gemini_with_retry(client, contents, config, retries=3):
+    models_to_try = ("gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-3-flash-preview")
     last_err = None
-    for attempt in range(retries):
-        try:
-            resp = client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=contents,
-                config=config,
-            )
-            return resp.text or ""
-        except Exception as e:
-            last_err = e
-            err_s = str(e)
-            if attempt < retries - 1 and any(k in err_s for k in ("504", "503", "429", "DEADLINE", "UNAVAILABLE", "overloaded")):
-                time.sleep(2 * (attempt + 1))
-                continue
-            raise last_err
+    for model_name in models_to_try:
+        for attempt in range(retries):
+            try:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=contents,
+                    config=config,
+                )
+                return resp.text or ""
+            except Exception as e:
+                last_err = e
+                err_s = str(e)
+                if "404" in err_s or "NOT_FOUND" in err_s:
+                    break
+                if attempt < retries - 1 and any(k in err_s for k in ("504", "503", "429", "DEADLINE", "UNAVAILABLE", "overloaded")):
+                    time.sleep(2 * (attempt + 1))
+                    continue
+                break
     raise last_err
-
 
 def extract_pdf_with_ocr(uploaded_pdf, api_key=None):
     pdf_bytes = uploaded_pdf.read()
@@ -236,7 +235,6 @@ Ensure 'answer' matches one of the 4 strings in 'options' character-for-characte
     meta_info["mcqs"] = all_mcqs[:count]
     return meta_info
 
-
 def generate_practice_topic_mcqs(api_key, subject, topic, count=10, difficulty="Medium", lang="English"):
     client = _get_fast_client(api_key)
     lang_rule = "Write strictly in English." if "Eng" in lang else f"Write strictly in {lang}."
@@ -326,11 +324,9 @@ Return JSON:
         "is_duplicate": False,
     }
 
-
 def verify_single_mcq_against_source(api_key, source_content, is_pdf, item):
     res = verify_all_mcqs_against_source(api_key, source_content, is_pdf, [item])
     return res[0] if res else item
-
 
 def verify_all_mcqs_against_source(api_key, source_content, is_pdf, mcqs, progress_callback=None):
     if not mcqs:
@@ -414,7 +410,6 @@ Return JSON:
         progress_callback(100, "✅ Verification complete!")
     return updated_all
 
-
 def detect_duplicate_mcqs(mcqs, threshold=0.82):
     seen_norm = []
     dup_count = 0
@@ -438,7 +433,6 @@ def detect_duplicate_mcqs(mcqs, threshold=0.82):
         out.append(item)
     return out, dup_count
 
-
 def compute_verification_stats(mcqs):
     stats = {
         "Total": len(mcqs),
@@ -458,7 +452,6 @@ def compute_verification_stats(mcqs):
         if m.get("is_duplicate", False):
             stats["Duplicates"] += 1
     return stats
-
 
 def filter_verified_for_export(mcqs):
     eligible = []
@@ -536,7 +529,6 @@ def export_docx(payload, include_answers=True):
     buf.seek(0)
     return buf.getvalue()
 
-
 def export_printable_html(payload):
     mcqs = payload.get("mcqs", [])
     rows = []
@@ -567,7 +559,6 @@ def _safe_pdf_text(text):
     s = str(text or "")
     s = s.replace("–", "-").replace("—", "-").replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
     return s.encode("latin-1", "replace").decode("latin-1")
-
 
 def export_pdf(payload, include_answers=True, only_verified=False):
     pdf = FPDF(orientation="P", unit="mm", format="A4")
