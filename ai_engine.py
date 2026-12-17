@@ -123,8 +123,6 @@ def extract_pdf_with_ocr(uploaded_pdf, api_key=None):
         "truncated_for_ai": truncated,
     }
     return full_text, report
-
-
 def generate_mcqs_advanced(
     api_key,
     source_content,
@@ -237,6 +235,45 @@ Ensure 'answer' matches one of the 4 strings in 'options' character-for-characte
 
     meta_info["mcqs"] = all_mcqs[:count]
     return meta_info
+
+
+def generate_practice_topic_mcqs(api_key, subject, topic, count=10, difficulty="Medium", lang="English"):
+    client = _get_fast_client(api_key)
+    lang_rule = "Write strictly in English." if "Eng" in lang else f"Write strictly in {lang}."
+    prompt = f"""
+Generate EXACTLY {count} multiple-choice questions on Subject: '{subject}', Topic: '{topic}' at '{difficulty}' difficulty for Pakistani exams (BISE, FBISE, MDCAT, ECAT, PPSC).
+{lang_rule}
+
+Return valid JSON only:
+{{
+  "mcqs": [
+    {{
+      "question": "Clear exam question?",
+      "options": ["A) Option 1", "B) Option 2", "C) Option 3", "D) Option 4"],
+      "answer": "A) Option 1",
+      "explanation": "One short sentence explaining the correct answer."
+    }}
+  ]
+}}
+"""
+    raw = _call_gemini_with_retry(client, [prompt], _fast_config(max_tokens=5000), retries=3)
+    parsed = _clean_json_load(raw)
+    out = []
+    for item in parsed.get("mcqs", []) if isinstance(parsed, dict) else []:
+        q_txt = str(item.get("question", "")).strip()
+        opts = [str(o).strip() for o in item.get("options", []) if str(o).strip()][:4]
+        if not q_txt or len(opts) < 4:
+            continue
+        ans = str(item.get("answer", opts[0])).strip()
+        if ans not in opts:
+            ans = opts[0]
+        out.append({
+            "question": q_txt,
+            "options": opts,
+            "answer": ans,
+            "explanation": str(item.get("explanation", "")).strip(),
+        })
+    return out[:count]
 def regenerate_single_mcq(
     api_key,
     subject,
