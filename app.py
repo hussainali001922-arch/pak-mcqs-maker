@@ -1,7 +1,6 @@
 import os
 from datetime import datetime
 import streamlit as st
-import streamlit.components.v1 as components
 from PIL import Image
 from styles import (
     apply_custom_styles,
@@ -34,31 +33,13 @@ from saas_modules import (
     render_past_papers_library,
     render_user_dashboard
 )
-from pages_content import render_legal_page
+from pages_content import render_legal_page, render_study_guides_page
 
 st.set_page_config(
     page_title="ExamCraft AI - Pak MCQs Maker & Exam Verification Platform",
     page_icon="🎓",
     layout="centered",
     initial_sidebar_state="collapsed"
-)
-
-components.html(
-    """
-    <script>
-    (function(w,d,s,l,i){
-        w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});
-        var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';
-        j.async=true;j.src='https://googletagmanager.com;
-        if(f && f.parentNode){f.parentNode.insertBefore(j,f);}else{d.head.appendChild(j);}
-        var m=d.createElement('meta');
-        m.name='google-site-verification';
-        m.content='xCvJ38Yrdai4-Nw3STkyEmIXNf-oy-E0m_PSog_Oa-k';
-        d.head.appendChild(m);
-    })(window.parent,window.parent.document,'script','dataLayer','GTM-NDBR26TW');
-    </script>
-    """,
-    height=0
 )
 
 init_db()
@@ -71,6 +52,7 @@ PAGES = (
     "⏱️ Online Mock Tests",
     "🛠️ Paper Builder",
     "📚 Past Papers",
+    "📖 Guides",
     "👤 Dashboard",
     "ℹ️ About Us",
     "🔒 Privacy Policy",
@@ -103,6 +85,10 @@ if nav_page in ("ℹ️ About Us", "🔒 Privacy Policy", "⚠️ Disclaimer", "
     render_legal_page(clean_name)
     render_footer()
     st.stop()
+elif nav_page == "📖 Guides":
+    render_study_guides_page()
+    render_footer()
+    st.stop()
 elif nav_page == "🛠️ Paper Builder":
     render_custom_paper_builder()
     render_footer()
@@ -129,7 +115,6 @@ elif nav_page == "⏱️ Online Mock Tests":
     render_live_mock_exam(api_key)
     render_footer()
     st.stop()
-
 render_quick_guide()
 
 c1, c2, c3 = st.columns((1, 1, 1))
@@ -321,7 +306,6 @@ if "result_data" in st.session_state and st.session_state["result_data"]:
             )
 
     st.markdown("<br>", unsafe_allow_html=True)
-
     filter_mode = st.selectbox(
         "🔍 Filter Questions by Status:",
         ("All Questions", "✅ Verified", "⚠️ Needs Review", "❌ Incorrect", "🚫 Unsupported", "⏳ Unverified", "🔁 Duplicates Only")
