@@ -1,4 +1,6 @@
+import io
 import os
+import time
 from datetime import datetime
 import streamlit as st
 from PIL import Image
@@ -41,6 +43,14 @@ st.set_page_config(
     layout="centered",
     initial_sidebar_state="collapsed"
 )
+
+def optimize_source_image(pil_img):
+    img = pil_img.convert("RGB")
+    img.thumbnail((1280, 1280))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=82, optimize=True)
+    buf.seek(0)
+    return Image.open(buf)
 
 init_db()
 apply_custom_styles()
@@ -161,14 +171,16 @@ if input_mode == "📁 Upload File (JPG, PNG, PDF)":
             if rep.get("truncated_for_ai"):
                 st.info("ℹ️ Very long PDF trimmed to first 90,000 characters for optimal AI processing.")
         else:
-            image = Image.open(uploaded_file)
+            raw_image = Image.open(uploaded_file)
+            image = optimize_source_image(raw_image)
             with st.expander("🖼️ View Uploaded Page Preview", expanded=True):
                 st.image(image, use_container_width=True)
             source_content = image
 else:
     cam_photo = st.camera_input("Take a clear photo of your textbook page or past paper")
     if cam_photo:
-        image = Image.open(cam_photo)
+        raw_image = Image.open(cam_photo)
+        image = optimize_source_image(raw_image)
         source_content = image
 
 if source_content is not None:
@@ -191,25 +203,37 @@ if source_content is not None:
             progress_bar.progress(pct)
             status_text.info(text)
 
-        try:
-            result_data = generate_mcqs_advanced(
-                api_key, source_content, is_pdf=is_pdf,
-                count=q_count, difficulty=difficulty,
-                target_language=target_language,
-                progress_callback=update_progress
-            )
+        result_data = None
+        last_err = None
+        for attempt in range(2):
+            try:
+                result_data = generate_mcqs_advanced(
+                    api_key, source_content, is_pdf=is_pdf,
+                    count=q_count, difficulty=difficulty,
+                    target_language=target_language,
+                    progress_callback=update_progress
+                )
+                break
+            except Exception as e:
+                last_err = e
+                if attempt == 0 and ("504" in str(e) or "DEADLINE" in str(e) or "503" in str(e)):
+                    status_text.warning("⏳ Server busy, automatically retrying in 2 seconds...")
+                    time.sleep(2)
+                else:
+                    break
+
+        progress_bar.empty()
+        status_text.empty()
+
+        if result_data is None:
+            st.error(f"Generation failed: {last_err}")
+        else:
             checked_mcqs, _ = detect_duplicate_mcqs(result_data.get("mcqs", list()))
-            progress_bar.empty()
-            status_text.empty()
             if not checked_mcqs:
-                st.warning("⚠️ AI could not generate MCQs from this page (or API rate limit reached). Please wait 15 seconds and click Generate again with a clear page.")
+                st.warning("⚠️ AI could not generate MCQs from this page. Please wait 10 seconds and click Generate again.")
             else:
                 result_data["mcqs"] = checked_mcqs
                 st.session_state["result_data"] = result_data
-        except Exception as e:
-            progress_bar.empty()
-            status_text.empty()
-            st.error(f"Generation failed: {e}")
 if "result_data" in st.session_state and st.session_state["result_data"] and st.session_state["result_data"].get("mcqs"):
     data = st.session_state["result_data"]
     mcqs = data.get("mcqs", list())
