@@ -14,6 +14,8 @@ from docx.shared import Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from fpdf import FPDF
 
+_WORKING_MODEL_CACHE = None
+
 def _get_fast_client(api_key):
     return genai.Client(api_key=api_key, http_options={"timeout": 90000})
 
@@ -47,9 +49,29 @@ def _clean_json_load(raw_text):
     return {}
 
 def _call_gemini_with_retry(client, contents, config, retries=3):
-    models_to_try = ("gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-3-flash-preview")
+    global _WORKING_MODEL_CACHE
+    candidates = []
+    if _WORKING_MODEL_CACHE:
+        candidates.append(_WORKING_MODEL_CACHE)
+    candidates.extend([
+        "gemini-2.5-flash-lite",
+        "gemini-3-flash",
+        "gemini-2.5-pro",
+        "gemini-2.0-flash",
+        "gemini-1.5-flash",
+    ])
+    try:
+        for m in client.models.list():
+            m_name = getattr(m, "name", "").replace("models/", "")
+            methods = getattr(m, "supported_generation_methods", []) or []
+            if m_name and "flash" in m_name.lower() and ("generateContent" in methods or not methods):
+                if m_name not in candidates:
+                    candidates.append(m_name)
+    except Exception:
+        pass
+
     last_err = None
-    for model_name in models_to_try:
+    for model_name in candidates:
         for attempt in range(retries):
             try:
                 resp = client.models.generate_content(
@@ -57,11 +79,12 @@ def _call_gemini_with_retry(client, contents, config, retries=3):
                     contents=contents,
                     config=config,
                 )
+                _WORKING_MODEL_CACHE = model_name
                 return resp.text or ""
             except Exception as e:
                 last_err = e
                 err_s = str(e)
-                if "404" in err_s or "NOT_FOUND" in err_s:
+                if "404" in err_s or "NOT_FOUND" in err_s or "not supported" in err_s:
                     break
                 if attempt < retries - 1 and any(k in err_s for k in ("504", "503", "429", "DEADLINE", "UNAVAILABLE", "overloaded")):
                     time.sleep(2 * (attempt + 1))
