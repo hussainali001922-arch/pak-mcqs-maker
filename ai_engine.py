@@ -145,7 +145,7 @@ def extract_pdf_with_ocr(uploaded_pdf, api_key=None):
         "truncated_for_ai": truncated,
     }
     return full_text, report
- def generate_mcqs_advanced(
+def generate_mcqs_advanced(
     api_key,
     source_content,
     is_pdf=False,
