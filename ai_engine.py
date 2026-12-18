@@ -671,3 +671,121 @@ def export_pdf(payload, include_answers=True, only_verified=False):
             pdf.cell(0, 6, clean_txt(f"Q{idx}: {item.get('answer', '')}"), ln=True)
 
     return bytes(pdf.output())
+def generate_subjective_questions(
+    api_key,
+    source_content,
+    is_pdf=False,
+    short_count=8,
+    long_count=3,
+    difficulty="Medium",
+    target_language="Auto (Same as Source)",
+):
+    client = _get_fast_client(api_key)
+    lang_rule = (
+        "Use the exact same language as the source material."
+        if "Auto" in target_language
+        else f"Write all questions and answers strictly in {target_language}."
+    )
+    prompt = f"""
+You are an expert Pakistani Board Paper Setter (BISE / FBISE).
+From the provided source material ONLY, generate:
+1. EXACTLY {short_count} Short Questions (2 marks each, board pattern) with concise 2–3 line model answers.
+2. EXACTLY {long_count} Long / Detailed Questions (5 marks each, board pattern) with structured model answers/outlines.
+Difficulty: '{difficulty}'.
+{lang_rule}
+
+Return valid JSON only:
+{{
+  "short_questions": [
+    {{"question": "Define or explain ...?", "answer": "Concise 2-3 line board-standard answer."}}
+  ],
+  "long_questions": [
+    {{"question": "Explain in detail ...?", "answer": "Structured key points and explanation from the source."}}
+  ]
+}}
+"""
+    contents = [prompt, source_content] if not is_pdf else [prompt + "\n\nSOURCE TEXT:\n" + str(source_content)[:45000]]
+    raw = _call_gemini_with_retry(client, contents, _fast_config(max_tokens=6000), retries=3)
+    parsed = _clean_json_load(raw)
+    shorts = []
+    for s in parsed.get("short_questions", []) if isinstance(parsed, dict) else []:
+        q = str(s.get("question", "")).strip()
+        a = str(s.get("answer", "")).strip()
+        if q:
+            shorts.append({"question": q, "answer": a})
+    longs = []
+    for l in parsed.get("long_questions", []) if isinstance(parsed, dict) else []:
+        q = str(l.get("question", "")).strip()
+        a = str(l.get("answer", "")).strip()
+        if q:
+            longs.append({"question": q, "answer": a})
+    return {"short_questions": shorts[:short_count], "long_questions": longs[:long_count]}
+
+def export_complete_paper_docx(payload, subj_data, include_answers=True):
+    doc = Document()
+    tp = doc.add_paragraph()
+    tp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    rt = tp.add_run(f"{payload.get('subject_and_class', 'ExamCraft AI Complete Board Paper')}\n")
+    rt.bold = True
+    rt.font.size = Pt(15)
+    rt.font.color.rgb = RGBColor(4, 120, 87)
+    rs = tp.add_run(f"Topic: {payload.get('topic', 'Assessment')}  |  Objective + Subjective Paper")
+    rs.font.size = Pt(10)
+
+    mcqs = payload.get("mcqs", [])
+    if mcqs:
+        h1 = doc.add_paragraph()
+        h1.paragraph_format.keep_with_next = True
+        r1 = h1.add_run("PART I — OBJECTIVE (MCQs)")
+        r1.bold = True
+        r1.font.size = Pt(12)
+        for idx, item in enumerate(mcqs, 1):
+            pq = doc.add_paragraph()
+            pq.paragraph_format.keep_with_next = True
+            pq.add_run(f"Q{idx}. {item.get('question', '')}").bold = True
+            for opt in item.get("options", []):
+                po = doc.add_paragraph(opt)
+                po.paragraph_format.left_indent = Pt(16)
+            if include_answers:
+                pa = doc.add_paragraph()
+                pa.paragraph_format.left_indent = Pt(16)
+                ra = pa.add_run(f"Answer: {item.get('answer', '')}")
+                ra.bold = True
+                ra.font.color.rgb = RGBColor(4, 120, 87)
+
+    shorts = (subj_data or {}).get("short_questions", [])
+    if shorts:
+        doc.add_page_break()
+        h2 = doc.add_paragraph()
+        h2.paragraph_format.keep_with_next = True
+        r2 = h2.add_run("PART II — SHORT QUESTIONS (2 Marks Each)")
+        r2.bold = True
+        r2.font.size = Pt(12)
+        for idx, s in enumerate(shorts, 1):
+            ps = doc.add_paragraph()
+            ps.paragraph_format.keep_with_next = True
+            ps.add_run(f"Q{idx}. {s.get('question', '')}").bold = True
+            if include_answers and s.get("answer"):
+                pa = doc.add_paragraph(f"Model Answer: {s.get('answer')}")
+                pa.paragraph_format.left_indent = Pt(14)
+
+    longs = (subj_data or {}).get("long_questions", [])
+    if longs:
+        h3 = doc.add_paragraph()
+        h3.paragraph_format.space_before = Pt(10)
+        h3.paragraph_format.keep_with_next = True
+        r3 = h3.add_run("PART III — LONG / EXTENSIVE QUESTIONS (5 Marks Each)")
+        r3.bold = True
+        r3.font.size = Pt(12)
+        for idx, l in enumerate(longs, 1):
+            pl = doc.add_paragraph()
+            pl.paragraph_format.keep_with_next = True
+            pl.add_run(f"Q{idx}. {l.get('question', '')}").bold = True
+            if include_answers and l.get("answer"):
+                pa = doc.add_paragraph(f"Model Answer: {l.get('answer')}")
+                pa.paragraph_format.left_indent = Pt(14)
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    buf.seek(0)
+    return buf.getvalue()

@@ -17,6 +17,7 @@ from styles import (
 from ai_engine import (
     extract_pdf_with_ocr,
     generate_mcqs_advanced,
+    generate_subjective_questions,
     regenerate_single_mcq,
     verify_single_mcq_against_source,
     verify_all_mcqs_against_source,
@@ -25,7 +26,8 @@ from ai_engine import (
     filter_verified_for_export,
     export_docx,
     export_pdf,
-    export_printable_html
+    export_printable_html,
+    export_complete_paper_docx
 )
 from database import init_db
 from saas_modules import (
@@ -195,45 +197,64 @@ curr_year = datetime.now().year
 if source_content is not None:
     if is_pdf and len(str(source_content).strip()) < 30:
         st.error("Could not extract readable text from this PDF. Please upload a clearer scan or page image.")
-    elif st.button(f"⚡ Generate {q_count} ({difficulty}) Past Paper & Pattern MCQs"):
-        progress_bar = st.progress(0)
-        status_text = st.empty()
+    else:
+        g_col1, g_col2 = st.columns(2)
+        with g_col1:
+            gen_mcq_btn = st.button(f"⚡ Generate {q_count} ({difficulty}) MCQs")
+        with g_col2:
+            gen_subj_btn = st.button("📝 Generate Short & Long Questions")
 
-        def update_progress(pct, text):
-            progress_bar.progress(pct)
-            status_text.info(text)
+        if gen_mcq_btn:
+            progress_bar = st.progress(0)
+            status_text = st.empty()
 
-        result_data = None
-        last_err = None
-        for attempt in range(2):
-            try:
-                result_data = generate_mcqs_advanced(
-                    api_key, source_content, is_pdf=is_pdf,
-                    count=q_count, difficulty=difficulty,
-                    target_language=target_language,
-                    progress_callback=update_progress
-                )
-                break
-            except Exception as e:
-                last_err = e
-                if attempt == 0 and ("504" in str(e) or "DEADLINE" in str(e) or "503" in str(e)):
-                    status_text.warning("⏳ Server busy, automatically retrying in 2 seconds...")
-                    time.sleep(2)
-                else:
+            def update_progress(pct, text):
+                progress_bar.progress(pct)
+                status_text.info(text)
+
+            result_data = None
+            last_err = None
+            for attempt in range(2):
+                try:
+                    result_data = generate_mcqs_advanced(
+                        api_key, source_content, is_pdf=is_pdf,
+                        count=q_count, difficulty=difficulty,
+                        target_language=target_language,
+                        progress_callback=update_progress
+                    )
                     break
+                except Exception as e:
+                    last_err = e
+                    if attempt == 0 and any(k in str(e) for k in ("504", "DEADLINE", "503")):
+                        status_text.warning("⏳ Server busy, retrying in 2 seconds...")
+                        time.sleep(2)
+                    else:
+                        break
 
-        progress_bar.empty()
-        status_text.empty()
+            progress_bar.empty()
+            status_text.empty()
 
-        if result_data is None:
-            st.error(f"Generation failed: {last_err}")
-        else:
-            checked_mcqs, _ = detect_duplicate_mcqs(result_data.get("mcqs", list()))
-            if not checked_mcqs:
-                st.warning("⚠️ AI could not generate MCQs from this page. Please wait 10 seconds and click Generate again.")
+            if result_data is None:
+                st.error(f"Generation failed: {last_err}")
             else:
-                result_data["mcqs"] = checked_mcqs
-                st.session_state["result_data"] = result_data
+                checked_mcqs, _ = detect_duplicate_mcqs(result_data.get("mcqs", list()))
+                if not checked_mcqs:
+                    st.warning("⚠️ AI could not generate MCQs from this page. Please wait 10 seconds and try again.")
+                else:
+                    result_data["mcqs"] = checked_mcqs
+                    st.session_state["result_data"] = result_data
+
+        if gen_subj_btn:
+            with st.spinner("Generating BISE/FBISE Short & Long Questions with Model Answers..."):
+                try:
+                    subj_res = generate_subjective_questions(
+                        api_key, source_content, is_pdf=is_pdf,
+                        short_count=8, long_count=3,
+                        difficulty=difficulty, target_language=target_language
+                    )
+                    st.session_state["subj_data"] = subj_res
+                except Exception as e:
+                    st.error(f"Subjective generation failed: {e}")
 if "result_data" in st.session_state and st.session_state["result_data"] and st.session_state["result_data"].get("mcqs"):
     data = st.session_state["result_data"]
     mcqs = data.get("mcqs", list())
@@ -333,7 +354,6 @@ if "result_data" in st.session_state and st.session_state["result_data"] and st.
             )
 
     st.markdown("<br>", unsafe_allow_html=True)
-
     filter_mode = st.selectbox(
         "🔍 Filter Questions by Status:",
         ("All Questions", "✅ Verified", "⚠️ Needs Review", "❌ Incorrect", "🚫 Unsupported", "⏳ Unverified", "🔁 Duplicates Only")
@@ -445,5 +465,45 @@ if "result_data" in st.session_state and st.session_state["result_data"] and st.
                     st.session_state["result_data"]["mcqs"][orig_idx]["modified_warning"] = True
                     st.session_state["result_data"]["mcqs"][orig_idx].pop("suggested_answer", None)
                     st.rerun()
+if "subj_data" in st.session_state and st.session_state["subj_data"]:
+    s_data = st.session_state["subj_data"]
+    shorts = s_data.get("short_questions", [])
+    longs = s_data.get("long_questions", [])
+
+    if shorts or longs:
+        st.markdown("---")
+        st.markdown("### 📝 Subjective Questions (Short & Long Board Pattern)")
+
+        base_payload = st.session_state.get("result_data") or {
+            "subject_and_class": "ExamCraft AI Complete Paper",
+            "topic": "Board Assessment",
+            "mcqs": []
+        }
+
+        sc1, sc2 = st.columns(2)
+        with sc1:
+            st.download_button(
+                "📄 Download Complete Paper (With Answers)",
+                export_complete_paper_docx(base_payload, s_data, include_answers=True),
+                file_name=f"ExamCraft_{curr_year}_CompletePaper_Solved.docx"
+            )
+        with sc2:
+            st.download_button(
+                "📋 Download Student Paper (Questions Only)",
+                export_complete_paper_docx(base_payload, s_data, include_answers=False),
+                file_name=f"ExamCraft_{curr_year}_StudentPaper.docx"
+            )
+
+        if shorts:
+            st.markdown("#### ✍️ Part II — Short Questions (2 Marks Each)")
+            for idx, sq in enumerate(shorts, 1):
+                with st.expander(f"Q{idx}. {sq.get('question', '')}", expanded=True):
+                    st.success(f"**Model Answer:** {sq.get('answer', '')}")
+
+        if longs:
+            st.markdown("#### 📖 Part III — Long / Detailed Questions (5 Marks Each)")
+            for idx, lq in enumerate(longs, 1):
+                with st.expander(f"Q{idx}. {lq.get('question', '')}", expanded=True):
+                    st.info(f"**Model Answer / Outline:** {lq.get('answer', '')}")
 
 render_footer()
